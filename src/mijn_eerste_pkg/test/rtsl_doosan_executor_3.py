@@ -29,10 +29,29 @@ Supported JSON tasks:
    "pose":{"pos":[0.40,-0.10,0.25], "quat":[0.0,0.7071,0.7071,0.0]},
    "config":{"shoulder":"SR","elbow":"EU","wrist":"WN"}, "vel":0.05}
   {"task":"gripper", "action":"open"|"close"}
+  {"task":"check", "condition":"tube_in_region",
+   "region":{"x":120,"y":80,"width":200,"height":120}}
   {"task":"wait", "value":2}
 
 RTSL: metres, radians/seconds/SI in source language; quaternion order w,x,y,z.
 Doosan posx: mm, mm, mm, ZYZ Euler degrees.
+Vision region coordinates: image pixels, origin at the top-left, x points right,
+y points down. Width and height describe the rectangle from (x, y).
+
+Execution overview:
+1. Read and validate the complete JSON program before sending any command.
+2. Connect to the ROS services needed by any instruction in that program.
+3. Execute instructions from top to bottom; the first error stops the program.
+
+Dry run: RTSL_DRY_RUN=1 disables robot and gripper outputs while retaining
+program parsing and Cartesian IK/FK preflight. It does not skip a vision check.
+
+{
+    "task": "check",
+    "condition": "tube_in_region",
+    "region": {"x": 100, "y": 100, "width": 300, "height": 200},
+    "comment": "Vision team: replace this example ROI with the tube search area in camera pixels."
+  },
 """
 
 import json
@@ -75,12 +94,14 @@ CONFIG_SOURCES = {}
 
 
 def _env_raw(name, default):
+    """Read an environment override and record whether it was supplied."""
     value = os.environ.get(name)
     CONFIG_SOURCES[name] = "env" if value is not None else "default"
     return default if value is None else value.strip()
 
 
 def _env_int(name, default):
+    """Read an integer environment override or stop on invalid input."""
     value = _env_raw(name, default)
     if value is default:
         return default
@@ -91,6 +112,7 @@ def _env_int(name, default):
 
 
 def _env_float(name, default):
+    """Read a finite floating-point environment override."""
     value = _env_raw(name, default)
     if value is default:
         return default
@@ -104,6 +126,7 @@ def _env_float(name, default):
 
 
 def _env_bool(name, default):
+    """Read a boolean environment override using common true/false spellings."""
     value = _env_raw(name, default)
     if value is default:
         return default
@@ -116,6 +139,7 @@ def _env_bool(name, default):
 
 
 def _env_choice(name, default, allowed):
+    """Read an environment value and require it to match an allowed option."""
     value = _env_raw(name, default)
     if value not in allowed:
         raise SystemExit(f"{name}={value!r} must be one of {sorted(allowed)}.")
@@ -126,7 +150,10 @@ def _env_choice(name, default, allowed):
 ROBOT_ID = "dsr01"
 INSTRUCTION_FILE = Path("/home/bbrug1/ROS2V2_ws/src/mijn_eerste_pkg/test/Human.json")
 
-ENABLE_MOTION = True
+# Set RTSL_DRY_RUN=1 to parse the full program and perform Cartesian IK/FK
+# feasibility checks without sending motion or gripper output commands.
+DRY_RUN = _env_bool("RTSL_DRY_RUN", False)
+ENABLE_MOTION = not DRY_RUN
 
 ROBOT_MODEL = "a0509"
 CONTROLLER_VERSION = "DRCF GF02100100 / DRFL GL013304"
@@ -166,6 +193,9 @@ LIN_DEFAULT_ROT_ACC_DEG_S2 = 60.0
 # The gripper is wired to the flange (tool) digital outputs of the Doosan
 # controller. Verify the wiring, the port numbers, and the active level on the
 # physical cell before enabling: a wrong level opens the gripper on `close`.
+# `do_single` uses one configured output: the close level means closed and the
+# opposite level means open. `do_pair` de-energises one coil before energising
+# the other, so both directions are never commanded at the same time.
 #
 # >>> THIS IS WHERE YOU SET THE GRIPPER PORT. <<<
 # Every value in this block can also be overridden with an environment
@@ -189,7 +219,7 @@ GRIPPER_CONTROL = _env_choice("RTSL_GRIPPER_CONTROL", "do_single",
                               {"do_single", "do_pair"})
 
 # --- one-port mode (GRIPPER_CONTROL == "do_single") -------------------
-GRIPPER_SINGLE_PORT = _env_int("RTSL_GRIPPER_PORT", 1)        # flange DO 1..6
+GRIPPER_SINGLE_PORT = _env_int("RTSL_GRIPPER_PORT", 3)        # flange DO 1..6
 GRIPPER_SINGLE_CLOSE_LEVEL = _env_int("RTSL_GRIPPER_CLOSE_LEVEL", 1)  # 0 or 1
 
 # --- two-port mode (GRIPPER_CONTROL == "do_pair") ---------------------
@@ -243,6 +273,8 @@ JOINT_LIMITS_DEG = [
     (-360.0, 360.0),
 ]
 
+# Mapping from RTSL posture labels to the integer expected by Ikin.sol_space.
+# For example, SR/EU/WF means right shoulder + elbow up + wrist flipped = 7.
 CANONICAL_CONFIG_TO_DOOSAN_SOL = {
     ("SL", "ED", "WN"): 0, ("SL", "ED", "WF"): 1,
     ("SL", "EU", "WN"): 2, ("SL", "EU", "WF"): 3,
@@ -282,6 +314,7 @@ class ModalValues:
 
 class InterpreterError(Exception):
     def __init__(self, line, code, message):
+        """Store a user-facing error with its RTSL line number and code."""
         super().__init__(message)
         self.line = line
         self.code = code
@@ -289,11 +322,13 @@ class InterpreterError(Exception):
 
 
 def emit(line, status, code=None, payload=None):
+    """Write one machine-readable result for an RTSL instruction."""
     print(json.dumps({"line": line, "status": status,
                       "code": code, "payload": payload}), flush=True)
 
 
 def note(event, **fields):
+    """Write a machine-readable diagnostic event that is not a line result."""
     print(json.dumps({"event": event, **fields}), flush=True)
 
 
@@ -301,6 +336,9 @@ def note(event, **fields):
 # Scalar parsing and modal values
 # --------------------------------------------------------------------- #
 def _as_float(value, line, field):
+    """Convert a JSON value to a finite float or report a parse error."""
+    # bool is a subclass of int in Python; reject true/false instead of treating
+    # them as numeric values such as 1.0 or 0.0 from a JSON instruction.
     if isinstance(value, bool):
         raise InterpreterError(line, "E_PARSE", f"{field} must be a number.")
     try:
@@ -313,6 +351,7 @@ def _as_float(value, line, field):
 
 
 def finite_positive(value, line, field):
+    """Parse a finite number and require it to be greater than zero."""
     value = _as_float(value, line, field)
     if value <= 0:
         raise InterpreterError(line, "E_PARSE", f"{field} must be greater than zero.")
@@ -320,6 +359,7 @@ def finite_positive(value, line, field):
 
 
 def finite_nonnegative(value, line, field):
+    """Parse a finite number and allow zero but reject negative values."""
     value = _as_float(value, line, field)
     if value < 0:
         raise InterpreterError(line, "E_PARSE", f"{field} must not be negative.")
@@ -327,6 +367,7 @@ def finite_nonnegative(value, line, field):
 
 
 def initial_modal_values():
+    """Validate backend defaults and create the initial RTSL speed settings."""
     values = ModalValues(
         finite_positive(BACKEND_INITIAL_VELOCITY, 0, "BACKEND_INITIAL_VELOCITY"),
         finite_positive(BACKEND_INITIAL_ACCELERATION, 0, "BACKEND_INITIAL_ACCELERATION"),
@@ -389,6 +430,7 @@ def gripper_output_plan(action):
 
 
 def report_initial_values(values):
+    """Log the active robot, motion, frame, and gripper configuration."""
     note("initial_modal_values",
          robot_model=ROBOT_MODEL,
          controller_version=CONTROLLER_VERSION,
@@ -407,9 +449,10 @@ def report_initial_values(values):
          moveline_orientation_slerp_verified=DOOSAN_MOVELINE_ORIENTATION_IS_SLERP,
          quaternion_order="wxyz",
          fkin_validation=HAVE_FKIN,
-         motion_enabled=ENABLE_MOTION)
+         motion_enabled=ENABLE_MOTION,
+         dry_run=DRY_RUN)
     overridden = sorted(name for name, source in CONFIG_SOURCES.items()
-                        if source == "env")
+                        if source == "env" and name.startswith("RTSL_GRIPPER_"))
     note("gripper_backend",
          enabled=GRIPPER_ENABLED,
          control=GRIPPER_CONTROL,
@@ -455,6 +498,7 @@ def report_initial_values(values):
 
 
 def motion_value(instruction, line, short_name, long_name, default):
+    """Read one per-motion speed field, rejecting duplicate aliases."""
     present = [name for name in (short_name, long_name) if name in instruction]
     if len(present) > 1:
         raise InterpreterError(line, "E_PARSE",
@@ -463,6 +507,9 @@ def motion_value(instruction, line, short_name, long_name, default):
 
 
 def validate_ptp(line, velocity, acceleration, modal):
+    """Enforce PTP fraction limits and the active modal caps."""
+    # PTP rates are dimensionless fractions in RTSL v0.1. The backend maps 1.0
+    # to its configured maximum, so a larger value would exceed that contract.
     if velocity > 1.0 or velocity > modal.max_velocity:
         raise InterpreterError(line, "E_LIMIT",
                                "PTP velocity exceeds its cap or portable range 0-1.")
@@ -472,6 +519,9 @@ def validate_ptp(line, velocity, acceleration, modal):
 
 
 def validate_lin(line, velocity, acceleration, modal):
+    """Enforce LIN SI-unit limits and the configured backend caps."""
+    # LIN rates are physical SI values, unlike PTP fractions. Check both the
+    # program's modal caps and the configured limits for this Doosan backend.
     if velocity > modal.max_velocity:
         raise InterpreterError(line, "E_LIMIT", "LIN velocity exceeds modal max-velocity.")
     if acceleration > modal.max_acceleration:
@@ -487,6 +537,7 @@ def validate_lin(line, velocity, acceleration, modal):
 
 
 def warn_modal_ambiguity(line, param, value):
+    """Warn when one RTSL modal value has different PTP and LIN units."""
     if param not in {"velocity", "acceleration", "max-velocity", "max-acceleration"}:
         return
     kind = "velocity" if "velocity" in param else "acceleration"
@@ -501,26 +552,34 @@ def warn_modal_ambiguity(line, param, value):
 # --------------------------------------------------------------------- #
 def joint_delta_deg(a, b):
     """Shortest equivalent angular difference a-b, in [-180, 180)."""
+    # -179 and +181 degrees describe the same pose; wrapping avoids counting
+    # that pair as a 360-degree jump during branch and state comparisons.
     return (a - b + 180.0) % 360.0 - 180.0
 
 
 def angular_distance(a, b):
+    """Return the squared shortest-angle distance between joint vectors."""
     return sum(joint_delta_deg(x, y) ** 2 for x, y in zip(a, b))
 
 
 def max_joint_jump_deg(a, b):
+    """Return the largest shortest-angle change between corresponding joints."""
     return max(abs(joint_delta_deg(x, y)) for x, y in zip(a, b))
 
 
 def joint_limit_violations(joints):
+    """List joint values that are non-finite or outside configured limits."""
     out = []
     for index, (angle, (low, high)) in enumerate(zip(joints, JOINT_LIMITS_DEG), start=1):
-        if not low <= angle <= high:
+        if not math.isfinite(angle) or not low <= angle <= high:
             out.append({"joint": index, "value": round(angle, 4), "limit": [low, high]})
     return out
 
 
 def parse_joints(value, line):
+    """Validate and parse a six-joint PTP target expressed in degrees."""
+    # The controller expects six joint angles in degrees. Validate them before
+    # they enter the execution plan, so malformed targets cannot reach ROS.
     if not isinstance(value, list) or len(value) != 6:
         raise InterpreterError(line, "E_PARSE",
                                "PTP value must be a six-element joint-angle list.")
@@ -534,6 +593,9 @@ def parse_joints(value, line):
 
 
 def parse_config(value, line):
+    """Validate shoulder/elbow/wrist labels and map them to a Doosan sol."""
+    # Keep JSON posture names readable, then translate them to the integer
+    # sol_space accepted by Doosan's IK service.
     if not isinstance(value, dict) or set(value) != {"shoulder", "elbow", "wrist"}:
         raise InterpreterError(line, "E_PARSE",
                                "config needs shoulder, elbow, and wrist fields.")
@@ -563,7 +625,7 @@ def parse_gripper(instruction, line):
     if not GRIPPER_ENABLED:
         raise InterpreterError(line, "E_UNSUPPORTED",
                                "No gripper is configured on this back-end.")
-    if not HAVE_TOOL_DO:
+    if ENABLE_MOTION and not HAVE_TOOL_DO:
         raise InterpreterError(line, "E_UNSUPPORTED",
                                "SetToolDigitalOutput is not available in dsr_msgs2.")
 
@@ -600,10 +662,45 @@ def parse_gripper(instruction, line):
             "width": None, "force": None}
 
 
+def parse_vision_check(instruction, line):
+    """Validate the stable JSON interface used by the vision-team hook.
+
+    The region is an image-space rectangle in pixels. The camera frame size is
+    not known to this interpreter, so the vision integration must also check
+    that the rectangle lies inside the actual image before running inference.
+    """
+    allowed = {"task", "condition", "region", "comment"}
+    unknown = set(instruction) - allowed
+    if unknown:
+        raise InterpreterError(line, "E_PARSE",
+                               f"Unknown check field(s): {sorted(unknown)}.")
+    if instruction.get("condition") != "tube_in_region":
+        raise InterpreterError(line, "E_PARSE",
+                               "check condition must be 'tube_in_region'.")
+    region = instruction.get("region")
+    if not isinstance(region, dict) or set(region) != {"x", "y", "width", "height"}:
+        raise InterpreterError(
+            line, "E_PARSE",
+            "check.region needs integer x, y, width, and height pixel values.")
+    x, y, width, height = (region[name] for name in ("x", "y", "width", "height"))
+    if (any(type(value) is not int for value in (x, y, width, height))
+            or x < 0 or y < 0 or width <= 0 or height <= 0):
+        raise InterpreterError(
+            line, "E_PARSE",
+            "region x/y must be non-negative integers and width/height positive integers.")
+    comment = instruction.get("comment", "")
+    if not isinstance(comment, str):
+        raise InterpreterError(line, "E_PARSE", "check.comment must be a string.")
+    return {"condition": "tube_in_region",
+            "region": {"x": x, "y": y, "width": width, "height": height},
+            "comment": comment}
+
+
 # --------------------------------------------------------------------- #
 # Orientation and pose conversion
 # --------------------------------------------------------------------- #
 def quaternion_to_matrix(w, x, y, z):
+    """Convert a unit wxyz quaternion into a 3x3 rotation matrix."""
     return (
         (1 - 2 * (y * y + z * z), 2 * (x * y - z * w),     2 * (x * z + y * w)),
         (2 * (x * y + z * w),     1 - 2 * (x * x + z * z), 2 * (y * z - x * w)),
@@ -612,6 +709,7 @@ def quaternion_to_matrix(w, x, y, z):
 
 
 def matrix_to_zyz_degrees(r):
+    """Convert a rotation matrix to Doosan's ZYZ Euler angles in degrees."""
     beta = math.acos(max(-1.0, min(1.0, r[2][2])))
     if abs(math.sin(beta)) > 1e-9:
         alpha = math.atan2(r[1][2], r[0][2])
@@ -624,6 +722,7 @@ def matrix_to_zyz_degrees(r):
 
 
 def zyz_degrees_to_matrix(a_deg, b_deg, c_deg):
+    """Convert Doosan ZYZ Euler angles in degrees into a rotation matrix."""
     a, b, c = (math.radians(v) for v in (a_deg, b_deg, c_deg))
     ca, sa, cb, sb, cc, sc = (math.cos(a), math.sin(a), math.cos(b),
                               math.sin(b), math.cos(c), math.sin(c))
@@ -635,12 +734,16 @@ def zyz_degrees_to_matrix(a_deg, b_deg, c_deg):
 
 
 def rotation_angle_deg(ra, rb):
+    """Measure the smallest angular difference between two rotations."""
     trace = sum(ra[i][0] * rb[i][0] + ra[i][1] * rb[i][1] + ra[i][2] * rb[i][2]
                 for i in range(3))
     return math.degrees(math.acos(max(-1.0, min(1.0, (trace - 1.0) / 2.0))))
 
 
 def quaternion_normalise(quat, line):
+    """Validate a near-unit wxyz quaternion and return its normalized form."""
+    # A quaternion must be close to unit length to represent a rotation. Reject
+    # badly scaled input rather than silently accepting an ambiguous pose.
     if not isinstance(quat, list) or len(quat) != 4:
         raise InterpreterError(line, "E_PARSE", "quat must be [w, x, y, z].")
     w, x, y, z = (_as_float(v, line, "quat") for v in quat)
@@ -652,6 +755,7 @@ def quaternion_normalise(quat, line):
 
 
 def matrix_to_quaternion(r):
+    """Convert a rotation matrix into a normalized wxyz quaternion."""
     """Return normalised (w, x, y, z), using Shepperd's stable method."""
     trace = r[0][0] + r[1][1] + r[2][2]
     if trace > 0:
@@ -675,7 +779,10 @@ def matrix_to_quaternion(r):
 
 
 def quaternion_slerp(q0, q1, t):
+    """Interpolate between two unit quaternions along their shortest arc."""
     """Shortest-arc SLERP between unit wxyz quaternions."""
+    # q and -q represent the same orientation. Flip q1 when needed so the
+    # interpolation follows the shorter rotational path.
     dot = sum(a * b for a, b in zip(q0, q1))
     if dot < 0.0:
         q1 = [-v for v in q1]
@@ -697,15 +804,18 @@ def parse_pose(value, line):
         raise InterpreterError(line, "E_PARSE", "pose needs pos and quat fields.")
     if not isinstance(value["pos"], list) or len(value["pos"]) != 3:
         raise InterpreterError(line, "E_PARSE", "pose.pos must be [x, y, z] in metres.")
+    # RTSL uses metres; Doosan posx services use millimetres.
     position_mm = [_as_float(c, line, "pose.pos") * 1000.0 for c in value["pos"]]
     return position_mm, quaternion_normalise(value["quat"], line)
 
 
 def posx_from_pose(position_mm, quat_wxyz):
+    """Convert position plus quaternion into Doosan mm/ZYZ pose format."""
     return list(position_mm) + matrix_to_zyz_degrees(quaternion_to_matrix(*quat_wxyz))
 
 
 def self_test():
+    """Run local math, mapping, and parser checks without connecting to ROS."""
     r = quaternion_to_matrix(0.0, 1.0, 0.0, 0.0)
     assert abs(r[0][0] - 1.0) < 1e-12 and abs(r[2][2] + 1.0) < 1e-12, r
     q = [0.0, 0.7071067811865476, 0.7071067811865476, 0.0]
@@ -768,6 +878,10 @@ def self_test():
 # Program parsing: no hardware calls and no IK resolution occur here.
 # --------------------------------------------------------------------- #
 def parse_program(instructions, initial):
+    """Validate JSON instructions and return a plan without sending commands."""
+    # Build a complete execution plan first. Parsing errors in a later JSON line
+    # therefore stop the program before an earlier line can move the robot.
+    # Modal settings are copied so parsing does not mutate the caller's defaults.
     if not isinstance(instructions, list):
         raise InterpreterError(0, "E_PARSE", "JSON root must be a list of instructions.")
     modal = ModalValues(**vars(initial))
@@ -821,6 +935,8 @@ def parse_program(instructions, initial):
             mode = instruction["mode"]
             velocity = motion_value(instruction, line, "vel", "velocity", modal.velocity)
             acceleration = motion_value(instruction, line, "acc", "acceleration", modal.acceleration)
+            # A config is optional for PTP (the closest valid branch is chosen)
+            # but, when supplied, it maps shoulder/elbow/wrist to one Doosan sol.
             requested_sol = parse_config(instruction["config"], line)[1] if "config" in instruction else None
             position_mm, quat_wxyz = parse_pose(instruction["pose"], line)
             if mode == "ptp":
@@ -833,6 +949,8 @@ def parse_program(instructions, initial):
                              (position_mm, quat_wxyz, requested_sol, velocity, acceleration)))
         elif task == "gripper":
             plan.append((line, "gripper", parse_gripper(instruction, line)))
+        elif task == "check":
+            plan.append((line, "check", parse_vision_check(instruction, line)))
         elif task == "wait":
             if set(instruction) != {"task", "value"}:
                 raise InterpreterError(line, "E_PARSE", "Invalid wait instruction.")
@@ -848,7 +966,33 @@ def parse_program(instructions, initial):
 # --------------------------------------------------------------------- #
 # ROS service plumbing
 # --------------------------------------------------------------------- #
+def vision_check_tube_in_region(node, region, line):
+    """Vision-team integration hook. Return True/False for a completed check.
+
+    IMPLEMENT THIS FUNCTION when the camera/inference interface is agreed:
+      1. Request a fresh camera frame and a fresh tube inference from the
+         vision node (do not reuse a stale result from an earlier frame).
+      2. Pass the JSON region through unchanged; it is x/y/width/height in
+         pixels, with origin top-left, x right and y down.
+      3. Check the region against the received image dimensions.
+      4. Return True only when the model detects a tube inside that region;
+         return False for a valid inference with no tube.
+      5. Raise RuntimeError (or let the ROS exception propagate) when the
+         camera/service/model is unavailable. Do not report that as True.
+
+    `node` is the executor's rclpy node, so the team can create a service
+    client, subscription, or action client here (and can move client creation
+    into main() later if the chosen interface should be initialized once).
+    Until implemented, fail closed: a check must never silently pass.
+    """
+    raise InterpreterError(
+        line, "E_UNSUPPORTED",
+        "Vision check is not connected yet. Implement "
+        "vision_check_tube_in_region() before running this program.")
+
+
 def wait_for_service(client, service_name, required=True):
+    """Wait for a ROS service or report a required/optional service failure."""
     print(f"Waiting for service: {service_name}", flush=True)
     if client.wait_for_service(timeout_sec=SERVICE_TIMEOUT):
         return True
@@ -859,6 +1003,9 @@ def wait_for_service(client, service_name, required=True):
 
 
 def call_service(node, client, request, description, timeout):
+    """Call a controller service with a timeout and require success=true."""
+    # Controller services are synchronous from the interpreter's point of
+    # view: do not advance until the response arrives or the timeout expires.
     future = client.call_async(request)
     rclpy.spin_until_future_complete(node, future, timeout_sec=timeout)
     if not future.done():
@@ -871,6 +1018,7 @@ def call_service(node, client, request, description, timeout):
 
 
 def try_call(node, client, request, timeout):
+    """Try a ROS service call and return None instead of raising on failure."""
     future = client.call_async(request)
     rclpy.spin_until_future_complete(node, future, timeout_sec=timeout)
     if not future.done():
@@ -883,15 +1031,21 @@ def try_call(node, client, request, timeout):
 
 
 def current_joints(node, position_client):
+    """Fetch and validate the robot's current six joint angles in degrees."""
     response = call_service(node, position_client, GetCurrentPosj.Request(),
                             "the current joint-position response", POSITION_RESPONSE_TIMEOUT)
     joints = [float(angle) for angle in response.pos]
     if len(joints) != 6:
         raise RuntimeError(f"Controller returned {len(joints)} joints; expected six.")
+    if not all(map(math.isfinite, joints)):
+        raise RuntimeError("Controller returned a non-finite joint position.")
     return joints
 
 
 def raw_ik(node, ik_client, pose, sol):
+    """Request one Doosan IK solution-space result for a Cartesian pose."""
+    # Forward the requested solution-space number without changing it. The
+    # caller validates the returned joints and decides how to handle failure.
     request = Ikin.Request()
     request.pos = [float(v) for v in pose]
     request.sol_space = int(sol)
@@ -900,10 +1054,13 @@ def raw_ik(node, ik_client, pose, sol):
     if response is None:
         return None
     joints = [float(angle) for angle in response.conv_posj]
-    return joints if len(joints) == 6 else None
+    return joints if len(joints) == 6 and all(map(math.isfinite, joints)) else None
 
 
 def raw_fk(node, fk_client, joints):
+    """Request a Cartesian pose from FK for the supplied joint angles."""
+    # FK is used to validate an IK result and to measure the current TCP pose
+    # before calculating a Cartesian LIN path.
     request = Fkin.Request()
     request.pos = [float(angle) for angle in joints]
     request.ref = RTSL_REFERENCE
@@ -911,10 +1068,13 @@ def raw_fk(node, fk_client, joints):
     if response is None:
         return None
     pose = [float(v) for v in response.conv_posx]
-    return pose if len(pose) == 6 else None
+    return pose if len(pose) == 6 and all(map(math.isfinite, pose)) else None
 
 
 def ik_solution(node, ik_client, fk_client, pose, sol):
+    """Return a validated IK joint vector or a reason why it was rejected."""
+    # A successful IK response alone is insufficient: the joints must respect
+    # configured limits and FK must reproduce the requested pose within tol.
     joints = raw_ik(node, ik_client, pose, sol)
     if joints is None:
         return None, "ikin reported failure"
@@ -936,6 +1096,7 @@ def ik_solution(node, ik_client, fk_client, pose, sol):
 # Gripper I/O
 # --------------------------------------------------------------------- #
 def write_tool_digital_output(node, set_do_client, index, value):
+    """Set one flange digital output and require controller acknowledgement."""
     request = SetToolDigitalOutput.Request()
     request.index = int(index)
     request.value = int(value)
@@ -945,6 +1106,7 @@ def write_tool_digital_output(node, set_do_client, index, value):
 
 
 def read_tool_digital_output(node, get_do_client, index):
+    """Read one flange digital output, returning None when readback fails."""
     if get_do_client is None:
         return None
     request = GetToolDigitalOutput.Request()
@@ -955,6 +1117,8 @@ def read_tool_digital_output(node, get_do_client, index):
 
 def actuate_gripper(node, set_do_client, get_do_client, payload, line):
     """Drive the flange outputs for one RTSL gripper line and verify them."""
+    # The readback confirms the controller's digital signal, not jaw position
+    # or a successful grasp; the RTSL v0.1 interface has no grasp sensor.
     written = []
     for index, value in payload["outputs"]:
         write_tool_digital_output(node, set_do_client, index, value)
@@ -985,6 +1149,10 @@ def actuate_gripper(node, set_do_client, get_do_client, payload, line):
 # IK resolution and LIN branch preflight
 # --------------------------------------------------------------------- #
 def select_ptp_solution(node, ik_client, fk_client, current, target_posx, requested_sol, line):
+    """Choose the closest valid IK branch, or require the requested sol."""
+    # Probe every Doosan solution space and keep only solutions that satisfy
+    # joint limits and an FK round-trip to the requested Cartesian pose.
+    # If the user selected a sol, never silently substitute another branch.
     candidates, rejected = {}, {}
     for sol in range(8):
         joints, reason = ik_solution(node, ik_client, fk_client, target_posx, sol)
@@ -1011,6 +1179,7 @@ def select_ptp_solution(node, ik_client, fk_client, current, target_posx, reques
 
 
 def interpolate_posx(start_pos_mm, start_quat, end_pos_mm, end_quat, t):
+    """Interpolate a straight position segment and quaternion SLERP sample."""
     pos = [a + t * (b - a) for a, b in zip(start_pos_mm, end_pos_mm)]
     quat = quaternion_slerp(start_quat, end_quat, t)
     return posx_from_pose(pos, quat)
@@ -1049,6 +1218,7 @@ def assert_start_branch(node, ik_client, fk_client, start_joints, start_posx, so
 
 
 def lin_segment_count(start_pos_mm, start_quat, end_pos_mm, end_quat):
+    """Choose LIN preflight sample count from distance and rotation limits."""
     distance_mm = math.sqrt(sum((a - b) ** 2 for a, b in zip(start_pos_mm, end_pos_mm)))
     rotation_deg = rotation_angle_deg(quaternion_to_matrix(*start_quat),
                                       quaternion_to_matrix(*end_quat))
@@ -1060,6 +1230,8 @@ def lin_segment_count(start_pos_mm, start_quat, end_pos_mm, end_quat):
 def preflight_lin(node, ik_client, fk_client, start_joints, start_posx, start_quat,
                   end_pos_mm, end_quat, sol, line):
     """Validate every adaptive SLERP/straight-line sample on one fixed branch."""
+    # A single valid endpoint is not enough for LIN: an intermediate sample
+    # could be unreachable or jump to another IK branch. Check the whole path.
     segments, distance_mm, rotation_deg = lin_segment_count(
         start_posx[:3], start_quat, end_pos_mm, end_quat)
     previous_joints = start_joints
@@ -1093,12 +1265,14 @@ def preflight_lin(node, ik_client, fk_client, start_joints, start_posx, start_qu
 # Motion execution
 # --------------------------------------------------------------------- #
 def ptp_timeout(start, target, velocity):
+    """Estimate a bounded service timeout from largest joint travel and speed."""
     max_delta = max_joint_jump_deg(start, target)
     speed = max(velocity * DOOSAN_PTP_MAX_VELOCITY_DEG_S, 1e-6)
     return max(MOTION_TIMEOUT_MINIMUM, max_delta / speed + MOTION_TIMEOUT_MARGIN)
 
 
 def lin_timeout(distance_mm, rotation_deg, velocity_m_s):
+    """Estimate a bounded MoveLine timeout from translation and rotation."""
     translation_time = distance_mm / max(velocity_m_s * 1000.0, 1e-6)
     rotation_time = rotation_deg / max(LIN_DEFAULT_ROT_VEL_DEG_S, 1e-6)
     return max(MOTION_TIMEOUT_MINIMUM,
@@ -1106,6 +1280,9 @@ def lin_timeout(distance_mm, rotation_deg, velocity_m_s):
 
 
 def issue_move_joint(node, move_client, target, velocity, acceleration, timeout):
+    """Build and send one Doosan MoveJoint request for the validated target."""
+    # RTSL PTP velocity/acceleration are fractions. Convert them to the
+    # configured Doosan degree-per-second backend caps before sending the call.
     request = MoveJoint.Request()
     request.pos = [float(v) for v in target]
     request.vel = float(velocity * DOOSAN_PTP_MAX_VELOCITY_DEG_S)
@@ -1120,6 +1297,10 @@ def issue_move_joint(node, move_client, target, velocity, acceleration, timeout)
 
 def issue_move_line(node, move_line_client, end_posx, velocity, acceleration,
                     distance_mm, rotation_deg):
+    """Build and send one Doosan MoveLine request for a preflighted endpoint."""
+    # RTSL LIN translation values use metres; Doosan MoveLine expects mm/s and
+    # mm/s^2. Rotation uses the configured Doosan defaults because RTSL v0.1
+    # has no separate angular speed or acceleration fields.
     request = MoveLine.Request()
     request.pos = [float(v) for v in end_posx]
     request.vel = [float(velocity * 1000.0), float(LIN_DEFAULT_ROT_VEL_DEG_S)]
@@ -1136,6 +1317,10 @@ def issue_move_line(node, move_line_client, end_posx, velocity, acceleration,
 
 def execute_plan(node, position_client, ik_client, fk_client, move_client,
                  move_line_client, set_do_client, get_do_client, plan):
+    """Execute instructions sequentially and stop on the first failure."""
+    # This is the only function that executes the prepared plan. It is
+    # deliberately sequential, and any instruction error returns immediately
+    # so later motion or gripper commands cannot run after a failed check.
     for line, task, payload in plan:
         try:
             if task == "set":
@@ -1143,20 +1328,24 @@ def execute_plan(node, position_client, ik_client, fk_client, move_client,
                 continue
 
             if task == "wait":
-                time.sleep(payload)
-                emit(line, "ok")
+                if not DRY_RUN:
+                    time.sleep(payload)
+                emit(line, "ok", payload={"wait_s": payload, "dry_run": DRY_RUN})
                 continue
 
             if task == "gripper":
                 written, readback = ([], None)
+                # Dry-run reports the planned output but must never call the
+                # SetToolDigitalOutput service.
                 if ENABLE_MOTION:
                     written, readback = actuate_gripper(node, set_do_client,
                                                         get_do_client, payload, line)
                 emit(line, "ok", payload={
                     "action": payload["action"],
                     "control": GRIPPER_CONTROL,
-                    "outputs_commanded": written or [{"port": port, "value": value}
-                                                     for port, value in payload["outputs"]],
+                    "outputs_planned": [{"port": port, "value": value}
+                                         for port, value in payload["outputs"]],
+                    "outputs_commanded": written,
                     "outputs_readback": readback,
                     "settle_s": GRIPPER_ACTUATION_SETTLE_S,
                     "grasp_verified": False,
@@ -1164,9 +1353,33 @@ def execute_plan(node, position_client, ik_client, fk_client, move_client,
                 })
                 continue
 
+            if task == "check":
+                # This is a gate in the instruction stream: False or a vision
+                # error stops execution immediately, so later robot commands
+                # cannot run when the required tube is absent or unverified.
+                detected = vision_check_tube_in_region(
+                    node, payload["region"], line)
+                if type(detected) is not bool:
+                    raise InterpreterError(
+                        line, "E_DEVICE",
+                        "Vision hook must return the boolean True or False.")
+                if not detected:
+                    raise InterpreterError(
+                        line, "E_CHECK_FAILED",
+                        "No tube was detected inside the configured image region.")
+                emit(line, "ok", payload={
+                    "condition": payload["condition"],
+                    "region": payload["region"],
+                    "detected": True,
+                    "comment": payload["comment"],
+                })
+                continue
+
             if task == "ptp":
                 target, velocity, acceleration = payload
                 current = current_joints(node, position_client)
+                # In dry-run we still read the robot state for an accurate
+                # report, but skip the MoveJoint call and end-state check.
                 if ENABLE_MOTION:
                     issue_move_joint(node, move_client, target, velocity, acceleration,
                                      ptp_timeout(current, target, velocity))
@@ -1191,10 +1404,20 @@ def execute_plan(node, position_client, ik_client, fk_client, move_client,
                     note("warning", line=line, max_joint_travel_deg=round(travel, 2),
                          detail="large joint travel to selected IK solution")
                 if ENABLE_MOTION:
-                    # Execute the exact solution validated above. MoveJointx is not used:
-                    # it would make the controller solve IK again and could pick differently.
+                    # IK/FK validation can take several seconds. Do not execute
+                    # a target selected from a start state that has since moved.
+                    now = current_joints(node, position_client)
+                    start_change = max_joint_jump_deg(now, current)
+                    if start_change > LIN_BRANCH_MATCH_TOL_DEG:
+                        raise InterpreterError(
+                            line, "E_DEVICE",
+                            f"Robot moved {start_change:.2f} deg during Cartesian PTP IK; "
+                            "re-evaluate the target from the current state.")
+                    # Execute the exact joint solution validated above. A Cartesian
+                    # controller command would solve IK again and might choose a
+                    # different branch than the one the user requested.
                     issue_move_joint(node, move_client, joints, velocity, acceleration,
-                                     ptp_timeout(current, joints, velocity))
+                                     ptp_timeout(now, joints, velocity))
                     actual = current_joints(node, position_client)
                     mismatch = max_joint_jump_deg(actual, joints)
                     if mismatch > PTP_END_MATCH_TOL_DEG:
@@ -1247,6 +1470,17 @@ def execute_plan(node, position_client, ik_client, fk_client, move_client,
                                 "speed is irrelevant; rotational back-end default is used.")
 
                 if ENABLE_MOTION:
+                    # Preflight uses many IK/FK calls; reject if the measured
+                    # start state changed before sending the MoveLine command.
+                    now = current_joints(node, position_client)
+                    start_change = max_joint_jump_deg(now, start_joints)
+                    if start_change > LIN_BRANCH_MATCH_TOL_DEG:
+                        raise InterpreterError(
+                            line, "E_DEVICE",
+                            f"Robot moved {start_change:.2f} deg during LIN preflight; "
+                            "no MoveLine command was sent.")
+                    # MoveLine gets the Cartesian endpoint only after the
+                    # controller-side LIN interpolation has passed preflight.
                     issue_move_line(node, move_line_client, end_posx, velocity, acceleration,
                                     distance_mm, rotation_deg)
                     # Detect a controller-side branch switch after physical execution.
@@ -1282,8 +1516,13 @@ def execute_plan(node, position_client, ik_client, fk_client, move_client,
 
 
 def main():
+    """Load the instruction file, prepare ROS clients, then run its plan."""
     if os.environ.get("RTSL_SELF_TEST") == "1":
+        # A self-test is a local logic check; exit before ROS init or service
+        # discovery so this option can never command the robot.
         self_test()
+        note("self_test_ok")
+        return 0
     rclpy.init()
     node = rclpy.create_node("rtsl_doosan_executor")
     try:
@@ -1309,6 +1548,10 @@ def main():
         needs_joint_motion = any(task in {"ptp", "move-ee-ptp"}
                                  for _, task, _ in plan)
         needs_gripper = any(task == "gripper" for _, task, _ in plan)
+
+        # Wait for every required service before executing line 1. This avoids
+        # discovering halfway through a program that a later task has no
+        # controller service. Optional gripper readback is handled separately.
 
         if needs_cartesian:
             wait_for_service(ik_client, IKIN_SERVICE)
