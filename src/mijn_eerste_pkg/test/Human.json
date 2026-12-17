@@ -1,5 +1,26 @@
 [
-  
+  {
+    "task": "calibrate_pickup","new_calibration": false},
+
+  {"task": "wait_for_user","after_calibration": "pickup","message": "Pickup is gekalibreerd. Leg nu de correcte eindopstelling op assembly neer en druk Enter."},
+
+  {"task": "calibrate_assembly","new_calibration": false},
+
+  {"task": "wait_for_user","after_calibration": "assembly","message": "Assembly is gekalibreerd. Maak assembly leeg en vul pickup. Druk Enter."},
+
+  {
+    "task": "set_item_layout",
+    "items": [
+      {"id": "800_mm", "type": "buis", "pickup": "boven", "assembly": "onder"},
+      {"id": "360_mm", "type": "buis", "pickup": "midden links", "assembly": "midden"},
+      {"id": "390mm_1", "type": "buis", "pickup": "midden rechts", "assembly": "boven links"},
+      {"id": "390mm_2", "type": "buis", "pickup": "onder", "assembly": "boven rechts"},
+      {"id": "plank1", "type": "plank", "pickup": "bovenste plank", "assembly": "bovenste plank"},
+      {"id": "plank2", "type": "plank", "pickup": "onderste plank", "assembly": "onderste plank"}
+    ]
+  },
+
+
   {"task": "set", "param": "max-velocity", "value": 0.5},
   {"task": "set", "param": "max-acceleration", "value": 1.0},
   {"task": "set", "param": "velocity", "value": 0.05},

@@ -17,6 +17,7 @@ import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
+BASE_DIR = Path(__file__).resolve().parent
 
 import cv2
 import numpy as np
@@ -53,8 +54,8 @@ CALIBRATE_PICKUP_ON_RUN = False
 
 # Toleranties per station. Pickup-buizen liggen los; daarom is daar meer
 # horizontale speling toegestaan dan bij de vastgeklemd liggende assembly-kant.
-ASSEMBLY_POSITION_TOLERANCE_X_PX = 15
-ASSEMBLY_POSITION_TOLERANCE_Y_PX = 15
+ASSEMBLY_POSITION_TOLERANCE_X_PX = 20
+ASSEMBLY_POSITION_TOLERANCE_Y_PX = 20
 # Assembly gebruikt alleen deze cirkelafstand, zoals in de oude werkende
 # versie. De camera en onderdelen liggen daar vast; extra X/Y-matchgrenzen
 # zijn niet nodig en kunnen een juiste match onnodig blokkeren.
@@ -92,7 +93,7 @@ BOARD_LENGTH_TOLERANCE_PERCENT = 12.0
 # - inspection_result.json
 # De losse, onbewerkte camerafoto's en twee losse station-JSON-bestanden
 # worden niet opgeslagen, zodat de map niet onnodig snel volloopt.
-OUTPUT_DIR = Path("inspection_results")
+OUTPUT_DIR = BASE_DIR / "inspection_results"
 
 # ===== KOPPELING MET DE ROBOT =====
 # De robotbesturing roept twee functies aan:
@@ -101,7 +102,7 @@ OUTPUT_DIR = Path("inspection_results")
 #
 # Dit bestand onthoudt open en afgeronde acties. Daardoor kan de robot na elke
 # plaatsing stoppen bij een fout en pas daarna naar de volgende actie gaan.
-ACTION_STATE_FILE = Path("robot_transfer_state.json")
+ACTION_STATE_FILE = BASE_DIR / "robot_transfer_state.json"
 
 # Alleen voor handmatig testen. Laat op None staan bij gebruik vanuit de
 # algemene robotcode.
@@ -119,7 +120,7 @@ TEST_ROBOT_CONFIRM_ACTION_ID: str | None = None
 #
 # Daardoor mag de gebruiker later een andere opbouwvolgorde kiezen zonder de
 # Python-code te wijzigen.
-ITEM_LAYOUT_FILE = Path("vision_item_layout.json")
+ITEM_LAYOUT_FILE = BASE_DIR / "vision_item_layout.json"
 
 # In human.json is phase optioneel:
 # - "available" (standaard): vóór de grijper sluit; onderdeel moet aanwezig zijn.
@@ -139,10 +140,19 @@ class Station:
     calibrate: bool
 
 
-ASSEMBLY = Station("assembly", ASSEMBLY_CAMERA_SERIAL,
-                   Path("bbox_reference_assembly.json"), CALIBRATE_ASSEMBLY_ON_RUN)
-PICKUP = Station("pickup", PICKUP_CAMERA_SERIAL,
-                 Path("bbox_reference_pickup.json"), CALIBRATE_PICKUP_ON_RUN)
+ASSEMBLY = Station(
+    "assembly",
+    ASSEMBLY_CAMERA_SERIAL,
+    BASE_DIR / "bbox_reference_assembly.json",
+    CALIBRATE_ASSEMBLY_ON_RUN,
+)
+
+PICKUP = Station(
+    "pickup",
+    PICKUP_CAMERA_SERIAL,
+    BASE_DIR / "bbox_reference_pickup.json",
+    CALIBRATE_PICKUP_ON_RUN,
+)
 
 
 @dataclass

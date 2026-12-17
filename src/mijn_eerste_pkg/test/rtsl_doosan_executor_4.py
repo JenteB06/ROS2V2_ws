@@ -61,6 +61,21 @@ import os
 import time
 from dataclasses import dataclass
 from pathlib import Path
+import sys
+
+VISION_MODULE_DIR = Path(
+    "/home/bbrug1/ROS2V2_ws/src/mijn_eerste_pkg/test/vision_test"
+)
+
+if str(VISION_MODULE_DIR) not in sys.path:
+    sys.path.insert(0, str(VISION_MODULE_DIR))
+
+try:
+    from pvc_bbox_reference_inspection import execute_vision_task
+except ImportError as error:
+    raise SystemExit(
+        f"Visionmodule kon niet worden geladen uit {VISION_MODULE_DIR}: {error}"
+    )
 
 import rclpy
 from dsr_msgs2.srv import GetCurrentPosj, Ikin, MoveJoint, MoveLine
@@ -663,38 +678,141 @@ def parse_gripper(instruction, line):
             "width": None, "force": None}
 
 
-def parse_vision_check(instruction, line):
-    """Validate the stable JSON interface used by the vision-team hook.
+VISION_TASKS = {
+    "calibrate_pickup",
+    "calibrate_assembly",
+    "wait_for_user",
+    "set_item_layout",
+    "vision_verify_pickup",
+    "vision_verify_assembly",
+    "vision_final_check",
+}
 
-    The region is an image-space rectangle in pixels. The camera frame size is
-    not known to this interpreter, so the vision integration must also check
-    that the rectangle lies inside the actual image before running inference.
-    """
-    allowed = {"task", "condition", "region", "comment"}
-    unknown = set(instruction) - allowed
-    if unknown:
-        raise InterpreterError(line, "E_PARSE",
-                               f"Unknown check field(s): {sorted(unknown)}.")
-    if instruction.get("condition") != "tube_in_region":
-        raise InterpreterError(line, "E_PARSE",
-                               "check condition must be 'tube_in_region'.")
-    region = instruction.get("region")
-    if not isinstance(region, dict) or set(region) != {"x", "y", "width", "height"}:
-        raise InterpreterError(
-            line, "E_PARSE",
-            "check.region needs integer x, y, width, and height pixel values.")
-    x, y, width, height = (region[name] for name in ("x", "y", "width", "height"))
-    if (any(type(value) is not int for value in (x, y, width, height))
-            or x < 0 or y < 0 or width <= 0 or height <= 0):
-        raise InterpreterError(
-            line, "E_PARSE",
-            "region x/y must be non-negative integers and width/height positive integers.")
-    comment = instruction.get("comment", "")
-    if not isinstance(comment, str):
-        raise InterpreterError(line, "E_PARSE", "check.comment must be a string.")
-    return {"condition": "tube_in_region",
-            "region": {"x": x, "y": y, "width": width, "height": height},
-            "comment": comment}
+
+def parse_vision_task(instruction, line):
+    """Valideer een visiontaak uit Human.json."""
+    task = instruction.get("task")
+    
+    if task == "wait_for_user":
+        if set(instruction) != {"task", "after_calibration", "message"}:
+            raise InterpreterError(
+                line,
+                "E_PARSE",
+                "wait_for_user vereist after_calibration en message.",
+            )
+
+        if instruction["after_calibration"] not in {"pickup", "assembly"}:
+            raise InterpreterError(
+                line,
+                "E_PARSE",
+                'after_calibration moet "pickup" of "assembly" zijn.',
+            )
+
+        if not isinstance(instruction["message"], str):
+            raise InterpreterError(
+                line,
+                "E_PARSE",
+                "wait_for_user.message moet tekst zijn.",
+            )
+
+        return instruction
+
+    if task in {"calibrate_pickup", "calibrate_assembly"}:
+        if set(instruction) != {"task", "new_calibration"}:
+            raise InterpreterError(
+                line,
+                "E_PARSE",
+                f"{task} vereist alleen new_calibration: true of false.",
+            )
+
+        if type(instruction["new_calibration"]) is not bool:
+            raise InterpreterError(
+                line,
+                "E_PARSE",
+                "new_calibration moet true of false zijn.",
+            )
+
+        return instruction
+
+    if task == "set_item_layout":
+        if set(instruction) != {"task", "items"}:
+            raise InterpreterError(
+                line,
+                "E_PARSE",
+                "set_item_layout vereist alleen een items-lijst.",
+            )
+
+        if not isinstance(instruction["items"], list) or not instruction["items"]:
+            raise InterpreterError(
+                line,
+                "E_PARSE",
+                "set_item_layout.items moet een niet-lege lijst zijn.",
+            )
+
+        return instruction
+
+    if task == "vision_verify_pickup":
+        allowed = {"task", "buis", "plank", "phase", "action_id"}
+
+        if not set(instruction) <= allowed:
+            raise InterpreterError(
+                line,
+                "E_PARSE",
+                "Ongeldige velden in vision_verify_pickup.",
+            )
+
+        has_pipe = "buis" in instruction
+        has_board = "plank" in instruction
+
+        if has_pipe == has_board:
+            raise InterpreterError(
+                line,
+                "E_PARSE",
+                "vision_verify_pickup vereist precies één van buis of plank.",
+            )
+
+        if instruction.get("phase") not in {"available", "picked"}:
+            raise InterpreterError(
+                line,
+                "E_PARSE",
+                'vision_verify_pickup.phase moet "available" of "picked" zijn.',
+            )
+
+        return instruction
+
+    if task == "vision_verify_assembly":
+        allowed = {"task", "buis", "plank", "action_id"}
+
+        if not set(instruction) <= allowed:
+            raise InterpreterError(
+                line,
+                "E_PARSE",
+                "Ongeldige velden in vision_verify_assembly.",
+            )
+
+        has_pipe = "buis" in instruction
+        has_board = "plank" in instruction
+
+        if has_pipe == has_board:
+            raise InterpreterError(
+                line,
+                "E_PARSE",
+                "vision_verify_assembly vereist precies één van buis of plank.",
+            )
+
+        return instruction
+
+    if task == "vision_final_check":
+        if set(instruction) != {"task"}:
+            raise InterpreterError(
+                line,
+                "E_PARSE",
+                "vision_final_check heeft geen extra velden.",
+            )
+
+        return instruction
+
+    raise InterpreterError(line, "E_UNSUPPORTED", f"Onbekende visiontaak: {task}.")
 
 
 # --------------------------------------------------------------------- #
@@ -948,6 +1066,8 @@ def parse_program(instructions, initial):
                 validate_lin(line, velocity, acceleration, modal)
                 plan.append((line, "move-ee-lin",
                              (position_mm, quat_wxyz, requested_sol, velocity, acceleration)))
+        elif task in VISION_TASKS:
+            plan.append((line, "vision", parse_vision_task(instruction, line)))
         elif task == "gripper":
             plan.append((line, "gripper", parse_gripper(instruction, line)))
         elif task == "check":
@@ -1323,6 +1443,8 @@ def execute_plan(node, position_client, ik_client, fk_client, move_client,
     # This is the only function that executes the prepared plan. It is
     # deliberately sequential, and any instruction error returns immediately
     # so later motion or gripper commands cannot run after a failed check.
+    calibration_ran = {"pickup": False,"assembly": False,}
+
     for line, task, payload in plan:
         try:
             if task == "set":
@@ -1333,6 +1455,53 @@ def execute_plan(node, position_client, ik_client, fk_client, move_client,
                 if not DRY_RUN:
                     time.sleep(payload)
                 emit(line, "ok", payload={"wait_s": payload, "dry_run": DRY_RUN})
+                continue
+
+            if task == "vision":
+                task_name = payload["task"]
+
+                # Wacht alleen wanneer direct daarvoor daadwerkelijk opnieuw
+                # is gekalibreerd. Bij new_calibration=false gaat hij meteen door.
+                if task_name == "wait_for_user":
+                    station = payload["after_calibration"]
+
+                    if not calibration_ran[station]:
+                        emit(line, "ok", payload={
+                            "task": "wait_for_user",
+                            "station": station,
+                            "skipped": True,
+                            "reason": "new_calibration=false",
+                        })
+                        continue
+
+                    input(
+                        f"\n[ACTIE NODIG]\n{payload['message']}\n"
+                        "Druk Enter als klaar..."
+                    )
+
+                    emit(line, "ok", payload={
+                        "task": "wait_for_user",
+                        "station": station,
+                        "skipped": False,
+                    })
+                    continue
+
+                try:
+                    result = execute_vision_task(payload)
+                except Exception as error:
+                    raise InterpreterError(
+                        line,
+                        "E_VISION_FAILED",
+                        str(error),
+                    )
+
+                if task_name == "calibrate_pickup":
+                    calibration_ran["pickup"] = result.get("gekalibreerd", False)
+
+                elif task_name == "calibrate_assembly":
+                    calibration_ran["assembly"] = result.get("gekalibreerd", False)
+
+                emit(line, "ok", payload=result)
                 continue
 
             if task == "gripper":

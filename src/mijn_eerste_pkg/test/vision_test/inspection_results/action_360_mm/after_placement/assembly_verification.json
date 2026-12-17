@@ -4,7 +4,7 @@
     "component": "PVC-buis",
     "pickup_position": "midden links",
     "assembly_position": "midden",
-    "requested_at": "2026-12-17 16:25:52",
+    "requested_at": "2026-12-17 16:39:29",
     "pickup_before": {
       "positie": "midden links",
       "component": "PVC-buis",
@@ -13,8 +13,8 @@
     },
     "robot_mag_oppakken": true,
     "status": "WACHT_OP_ASSEMBLY_VERIFICATIE",
-    "pickup_verified_at": "2026-12-17 16:26:03",
-    "assembly_verified_at": "2026-12-17 16:26:07"
+    "pickup_verified_at": "2026-12-17 16:39:35",
+    "assembly_verified_at": "2026-12-17 16:39:41"
   },
   "assembly": {
     "status": "GOED_GEPLAATST",

@@ -7,7 +7,7 @@
         "component": "PVC-buis",
         "pickup_position": "boven",
         "assembly_position": "onder",
-        "requested_at": "2026-12-17 16:25:18",
+        "requested_at": "2026-12-17 16:39:02",
         "pickup_before": {
           "positie": "boven",
           "component": "PVC-buis",
@@ -16,8 +16,8 @@
         },
         "robot_mag_oppakken": true,
         "status": "WACHT_OP_ASSEMBLY_VERIFICATIE",
-        "pickup_verified_at": "2026-12-17 16:25:41",
-        "assembly_verified_at": "2026-12-17 16:25:49"
+        "pickup_verified_at": "2026-12-17 16:39:15",
+        "assembly_verified_at": "2026-12-17 16:39:25"
       },
       "assembly": {
         "status": "GOED_GEPLAATST",
@@ -35,7 +35,7 @@
         "component": "PVC-buis",
         "pickup_position": "midden links",
         "assembly_position": "midden",
-        "requested_at": "2026-12-17 16:25:52",
+        "requested_at": "2026-12-17 16:39:29",
         "pickup_before": {
           "positie": "midden links",
           "component": "PVC-buis",
@@ -44,8 +44,8 @@
         },
         "robot_mag_oppakken": true,
         "status": "WACHT_OP_ASSEMBLY_VERIFICATIE",
-        "pickup_verified_at": "2026-12-17 16:26:03",
-        "assembly_verified_at": "2026-12-17 16:26:07"
+        "pickup_verified_at": "2026-12-17 16:39:35",
+        "assembly_verified_at": "2026-12-17 16:39:41"
       },
       "assembly": {
         "status": "GOED_GEPLAATST",
@@ -63,7 +63,7 @@
         "component": "PVC-buis",
         "pickup_position": "midden rechts",
         "assembly_position": "boven links",
-        "requested_at": "2026-12-17 16:26:11",
+        "requested_at": "2026-12-17 16:39:44",
         "pickup_before": {
           "positie": "midden rechts",
           "component": "PVC-buis",
@@ -72,8 +72,8 @@
         },
         "robot_mag_oppakken": true,
         "status": "WACHT_OP_ASSEMBLY_VERIFICATIE",
-        "pickup_verified_at": "2026-12-17 16:26:39",
-        "assembly_verified_at": "2026-12-17 16:26:45"
+        "pickup_verified_at": "2026-12-17 16:39:57",
+        "assembly_verified_at": "2026-12-17 16:40:04"
       },
       "assembly": {
         "status": "GOED_GEPLAATST",
@@ -91,7 +91,7 @@
         "component": "PVC-buis",
         "pickup_position": "onder",
         "assembly_position": "boven rechts",
-        "requested_at": "2026-12-17 16:26:49",
+        "requested_at": "2026-12-17 16:40:08",
         "pickup_before": {
           "positie": "onder",
           "component": "PVC-buis",
@@ -100,8 +100,8 @@
         },
         "robot_mag_oppakken": true,
         "status": "WACHT_OP_ASSEMBLY_VERIFICATIE",
-        "pickup_verified_at": "2026-12-17 16:27:02",
-        "assembly_verified_at": "2026-12-17 16:27:05"
+        "pickup_verified_at": "2026-12-17 16:40:16",
+        "assembly_verified_at": "2026-12-17 16:40:21"
       },
       "assembly": {
         "status": "GOED_GEPLAATST",
@@ -119,7 +119,7 @@
         "component": "plank",
         "pickup_position": "bovenste plank",
         "assembly_position": "bovenste plank",
-        "requested_at": "2026-12-17 16:27:09",
+        "requested_at": "2026-12-17 16:40:25",
         "pickup_before": {
           "positie": "bovenste plank",
           "component": "plank",
@@ -128,8 +128,8 @@
         },
         "robot_mag_oppakken": true,
         "status": "WACHT_OP_ASSEMBLY_VERIFICATIE",
-        "pickup_verified_at": "2026-12-17 16:27:28",
-        "assembly_verified_at": "2026-12-17 16:27:32"
+        "pickup_verified_at": "2026-12-17 16:40:40",
+        "assembly_verified_at": "2026-12-17 16:40:44"
       },
       "assembly": {
         "status": "GOED_GEPLAATST",
@@ -147,7 +147,7 @@
         "component": "plank",
         "pickup_position": "onderste plank",
         "assembly_position": "onderste plank",
-        "requested_at": "2026-12-17 16:27:35",
+        "requested_at": "2026-12-17 16:40:49",
         "pickup_before": {
           "positie": "onderste plank",
           "component": "plank",
@@ -156,8 +156,8 @@
         },
         "robot_mag_oppakken": true,
         "status": "WACHT_OP_ASSEMBLY_VERIFICATIE",
-        "pickup_verified_at": "2026-12-17 16:27:49",
-        "assembly_verified_at": "2026-12-17 16:27:53"
+        "pickup_verified_at": "2026-12-17 16:40:55",
+        "assembly_verified_at": "2026-12-17 16:40:59"
       },
       "assembly": {
         "status": "GOED_GEPLAATST",
