@@ -1,0 +1,35 @@
+{
+  "created_at": "2026-12-17 16:25:14",
+  "items": {
+    "800_mm": {
+      "component": "PVC-buis",
+      "pickup": "boven",
+      "assembly": "onder"
+    },
+    "360_mm": {
+      "component": "PVC-buis",
+      "pickup": "midden links",
+      "assembly": "midden"
+    },
+    "390mm_1": {
+      "component": "PVC-buis",
+      "pickup": "midden rechts",
+      "assembly": "boven links"
+    },
+    "390mm_2": {
+      "component": "PVC-buis",
+      "pickup": "onder",
+      "assembly": "boven rechts"
+    },
+    "plank1": {
+      "component": "plank",
+      "pickup": "bovenste plank",
+      "assembly": "bovenste plank"
+    },
+    "plank2": {
+      "component": "plank",
+      "pickup": "onderste plank",
+      "assembly": "onderste plank"
+    }
+  }
+}

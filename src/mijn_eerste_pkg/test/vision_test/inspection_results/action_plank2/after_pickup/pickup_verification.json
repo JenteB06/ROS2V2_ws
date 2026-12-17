@@ -1,0 +1,16 @@
+{
+  "actie_id": "plank2",
+  "pickup": {
+    "status": "GOED_OPGEPAKT",
+    "positie": "onderste plank",
+    "correct": true,
+    "fouten": [
+      {
+        "positie": "onderste plank",
+        "fout": "ontbreekt"
+      }
+    ]
+  },
+  "robot_mag_naar_assembly": true,
+  "resultaatmap": "inspection_results\\action_plank2\\after_pickup"
+}

@@ -1,0 +1,16 @@
+{
+  "actie_id": "800_mm",
+  "pickup": {
+    "status": "GOED_OPGEPAKT",
+    "positie": "boven",
+    "correct": true,
+    "fouten": [
+      {
+        "positie": "boven",
+        "fout": "ontbreekt"
+      }
+    ]
+  },
+  "robot_mag_naar_assembly": true,
+  "resultaatmap": "inspection_results\\action_800_mm\\after_pickup"
+}

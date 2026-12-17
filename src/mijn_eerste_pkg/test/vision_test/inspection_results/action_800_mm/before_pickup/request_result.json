@@ -1,0 +1,36 @@
+{
+  "actie": {
+    "action_id": "800_mm",
+    "component": "PVC-buis",
+    "pickup_position": "boven",
+    "assembly_position": "onder",
+    "requested_at": "2026-12-17 16:25:18",
+    "pickup_before": {
+      "positie": "boven",
+      "component": "PVC-buis",
+      "correct": true,
+      "fouten": []
+    },
+    "robot_mag_oppakken": true,
+    "status": "WACHT_OP_OPPAK_VERIFICATIE"
+  },
+  "pickup": {
+    "status": "BESCHIKBAAR",
+    "positie": "boven",
+    "correct": true,
+    "fouten": []
+  },
+  "assembly_doel": {
+    "status": "VRIJ",
+    "positie": "onder",
+    "correct": true,
+    "fouten": [
+      {
+        "positie": "onder",
+        "fout": "ontbreekt"
+      }
+    ]
+  },
+  "robot_mag_oppakken": true,
+  "resultaatmap": "inspection_results\\action_800_mm\\before_pickup"
+}

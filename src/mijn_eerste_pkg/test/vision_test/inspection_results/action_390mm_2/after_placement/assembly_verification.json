@@ -1,0 +1,28 @@
+{
+  "actie": {
+    "action_id": "390mm_2",
+    "component": "PVC-buis",
+    "pickup_position": "onder",
+    "assembly_position": "boven rechts",
+    "requested_at": "2026-12-17 16:26:49",
+    "pickup_before": {
+      "positie": "onder",
+      "component": "PVC-buis",
+      "correct": true,
+      "fouten": []
+    },
+    "robot_mag_oppakken": true,
+    "status": "WACHT_OP_ASSEMBLY_VERIFICATIE",
+    "pickup_verified_at": "2026-12-17 16:27:02",
+    "assembly_verified_at": "2026-12-17 16:27:05"
+  },
+  "assembly": {
+    "status": "GOED_GEPLAATST",
+    "positie": "boven rechts",
+    "correct": true,
+    "fouten": []
+  },
+  "actie_correct": true,
+  "robot_mag_door": true,
+  "resultaatmap": "inspection_results\\action_390mm_2\\after_placement"
+}

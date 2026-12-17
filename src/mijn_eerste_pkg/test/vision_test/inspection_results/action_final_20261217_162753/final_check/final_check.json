@@ -1,0 +1,10 @@
+{
+  "station": "assembly",
+  "correct": true,
+  "status": {
+    "buizen_correct_geplaatst": true,
+    "verkeerde_buizen": [],
+    "planken_correct_geplaatst": true,
+    "verkeerde_planken": []
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "open_action": {
+    "action_id": "800_mm",
+    "component": "PVC-buis",
+    "pickup_position": "boven",
+    "assembly_position": "onder",
+    "requested_at": "2026-12-17 15:27:17",
+    "pickup_before": {
+      "positie": "boven",
+      "component": "PVC-buis",
+      "correct": true,
+      "fouten": []
+    },
+    "robot_mag_oppakken": true,
+    "status": "FOUT_PLAATSEN",
+    "pickup_verified_at": "2026-12-17 15:27:47"
+  },
+  "history": []
+}

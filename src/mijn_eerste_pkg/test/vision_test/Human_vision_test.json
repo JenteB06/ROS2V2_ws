@@ -1,0 +1,59 @@
+[
+
+   {"task": "calibrate_pickup","new_calibration": false},
+  {"task": "wait_for_user","after_calibration": "pickup","message": "Pickup is gekalibreerd. Leg nu de correcte eindopstelling op assembly neer en druk Enter."},
+
+  {"task": "calibrate_assembly","new_calibration": false},
+
+  {"task": "wait_for_user","after_calibration": "assembly","message": "Assembly is gekalibreerd. Maak assembly leeg en vul pickup. Druk Enter."},
+  
+  {
+    "task": "set_item_layout",
+    "items": [
+      {"id": "800_mm", "type": "buis", "pickup": "boven", "assembly": "onder"},
+      {"id": "360_mm", "type": "buis", "pickup": "midden links", "assembly": "midden"},
+      {"id": "390mm_1", "type": "buis", "pickup": "midden rechts", "assembly": "boven links"},
+      {"id": "390mm_2", "type": "buis", "pickup": "onder", "assembly": "boven rechts"},
+      {"id": "plank1", "type": "plank", "pickup": "bovenste plank", "assembly": "bovenste plank"},
+      {"id": "plank2", "type": "plank", "pickup": "onderste plank", "assembly": "onderste plank"}
+    ]
+  },
+
+  {"task": "vision_verify_pickup", "buis": "800_mm", "phase": "available"},
+  {"task": "gripper", "action": "close"},
+  {"task": "vision_verify_pickup", "buis": "800_mm", "phase": "picked"},
+  {"task": "gripper", "action": "open"},
+  {"task": "vision_verify_assembly", "buis": "800_mm"},
+
+  {"task": "vision_verify_pickup", "buis": "360_mm", "phase": "available"},
+  {"task": "gripper", "action": "close"},
+  {"task": "vision_verify_pickup", "buis": "360_mm", "phase": "picked"},
+  {"task": "gripper", "action": "open"},
+  {"task": "vision_verify_assembly", "buis": "360_mm"},
+
+  {"task": "vision_verify_pickup", "buis": "390mm_1", "phase": "available"},
+  {"task": "gripper", "action": "close"},
+  {"task": "vision_verify_pickup", "buis": "390mm_1", "phase": "picked"},
+  {"task": "gripper", "action": "open"},
+  {"task": "vision_verify_assembly", "buis": "390mm_1"},
+
+  {"task": "vision_verify_pickup", "buis": "390mm_2", "phase": "available"},
+  {"task": "gripper", "action": "close"},
+  {"task": "vision_verify_pickup", "buis": "390mm_2", "phase": "picked"},
+  {"task": "gripper", "action": "open"},
+  {"task": "vision_verify_assembly", "buis": "390mm_2"},
+
+  {"task": "vision_verify_pickup", "plank": "plank1", "phase": "available"},
+  {"task": "gripper", "action": "close"},
+  {"task": "vision_verify_pickup", "plank": "plank1", "phase": "picked"},
+  {"task": "gripper", "action": "open"},
+  {"task": "vision_verify_assembly", "plank": "plank1"},
+
+  {"task": "vision_verify_pickup", "plank": "plank2", "phase": "available"},
+  {"task": "gripper", "action": "close"},
+  {"task": "vision_verify_pickup", "plank": "plank2", "phase": "picked"},
+  {"task": "gripper", "action": "open"},
+  {"task": "vision_verify_assembly", "plank": "plank2"},
+
+  {"task": "vision_final_check"}
+]

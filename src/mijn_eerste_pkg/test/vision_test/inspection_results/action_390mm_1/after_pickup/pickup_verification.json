@@ -1,0 +1,16 @@
+{
+  "actie_id": "390mm_1",
+  "pickup": {
+    "status": "GOED_OPGEPAKT",
+    "positie": "midden rechts",
+    "correct": true,
+    "fouten": [
+      {
+        "positie": "midden rechts",
+        "fout": "ontbreekt"
+      }
+    ]
+  },
+  "robot_mag_naar_assembly": true,
+  "resultaatmap": "inspection_results\\action_390mm_1\\after_pickup"
+}

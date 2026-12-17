@@ -1,0 +1,72 @@
+{
+  "station": "pickup",
+  "created_at": "2026-12-17 15:23:56",
+  "objects": [
+    {
+      "name": "bovenste plank",
+      "class": "plankgeplaats",
+      "x": 1263.5,
+      "y": 716.0,
+      "width": 2039.0,
+      "height": 84.0,
+      "length_px": 2039.0,
+      "cross_size_px": 84.0,
+      "orientation": "horizontal"
+    },
+    {
+      "name": "boven",
+      "class": "pvcgeplaats",
+      "x": 1302.5,
+      "y": 1178.0,
+      "width": 1943.0,
+      "height": 76.0,
+      "length_px": 1943.0,
+      "cross_size_px": 76.0,
+      "orientation": "horizontal"
+    },
+    {
+      "name": "midden links",
+      "class": "pvcgeplaats",
+      "x": 800.0,
+      "y": 1292.5,
+      "width": 884.0,
+      "height": 61.0,
+      "length_px": 884.0,
+      "cross_size_px": 61.0,
+      "orientation": "horizontal"
+    },
+    {
+      "name": "midden rechts",
+      "class": "pvcgeplaats",
+      "x": 1800.0,
+      "y": 1291.0,
+      "width": 952.0,
+      "height": 56.0,
+      "length_px": 952.0,
+      "cross_size_px": 56.0,
+      "orientation": "horizontal"
+    },
+    {
+      "name": "onder",
+      "class": "pvcgeplaats",
+      "x": 1788.5,
+      "y": 1421.0,
+      "width": 953.0,
+      "height": 62.0,
+      "length_px": 953.0,
+      "cross_size_px": 62.0,
+      "orientation": "horizontal"
+    },
+    {
+      "name": "onderste plank",
+      "class": "plankgeplaats",
+      "x": 1257.5,
+      "y": 991.0,
+      "width": 2047.0,
+      "height": 70.0,
+      "length_px": 2047.0,
+      "cross_size_px": 70.0,
+      "orientation": "horizontal"
+    }
+  ]
+}
